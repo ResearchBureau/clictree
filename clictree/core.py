@@ -621,7 +621,7 @@ class KeyFile:
         return key_map.retrieve_counterpart(domain_name, key)
 
 
-    def obtain_pseudonym(self, domain_name:str, key: Identifier) -> Identifier:
+    def obtain_counterpart(self, domain_name:str, key: Identifier) -> Identifier:
         """Find the counterpart for this key from domain. Generate if not found.
 
         Raises
@@ -629,7 +629,7 @@ class KeyFile:
         ValueError
             If domain cannot be found
         KeyError
-            If no pseudonym can be retrieved
+            If no counterpart can be obtained (retrieved or created)
         """
         key_map = self.get_map(key)
         return key_map.obtain_counterpart(domain_name, key)
