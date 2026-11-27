@@ -169,7 +169,7 @@ class Domain:
     left to the container
 
     You cannot directly access anything across a domain boundary. The only way to
-    interface with anything across a domain boundary is through a LinkedContainer.
+    interface with anything across a domain boundary is through a channel.
     """
 
     def __init__(self, containers:Optional[Dict[str, Container]]=None):
@@ -453,11 +453,7 @@ class KeyMap(ABC, Generic[KeyType]):
     * Hold on to the two domains that this keymap maps between
     * Perform the logic required for allowing key-key lookup from either domain
     * Be able to read, generate and write keys and their counterparts from either
-      domain to the other
-    * Generating and saving counterpart keys, if configured. It is fine to not
-      generate and raise exception instead, but if any generating is done, KeyMap
-      should define and perform it.
-
+      domain to the other, or raise exception if it can not.
 
     Comments
     --------
