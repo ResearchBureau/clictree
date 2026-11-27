@@ -1,4 +1,5 @@
 """Classes that transform a data item"""
+from typing import Any
 
 from midom.validation import Deidentifier
 from clictree.core import Transformation
@@ -14,4 +15,12 @@ class DICOMDeidentifier(Transformation[Instance, Instance]):
         return self.deidentifier.deidentify(input_data)
 
 
+class Identity(Transformation[Any, Any]):
+    """Let data through unaltered.
 
+    All other transformation child classes are in clictree.transformations. This one
+    is an exception as it is part of the default Channel implementation below
+    """
+
+    def transform(self, input_data: Any) -> Any:
+        return input_data

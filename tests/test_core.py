@@ -2,9 +2,9 @@
 from clictree.core import Context, Domain, Interface, KeyFile, Channel, LinkedContainer, \
     TransformedStore
 from clictree.identifiers import AccessionNumber, URI
-from clictree.keyfiles import AccessionNumberMap, MemoryOnlyBackend, \
-    PatientIdentifierMap
-from tests.factories import PatientChanger, SimpleLink, SimpleStore
+from clictree.keyfiles import AccessionNumberMap, MemoryOnlyBackend
+from clictree.transformations import Identity
+from tests.factories import PatientChanger, SimpleStore
 
 
 def test_domain_basic():
@@ -75,8 +75,9 @@ def test_context_pipeline():
     vna_link = Channel(data_source_container=URI(domain_name="CLINICAL",
                                                  container_name="VNA"),
                        destination_domain="USER",
-                       context=context)
-    # use only accession numbers to communicate with VNA. TODO: include this in Channel?
+                       context=context,
+                       transformation=Identity())
+    # use only accession numbers to communicate with VNA.
     vna_link.get_original_key_type = lambda: AccessionNumber
 
     interface.channels.append(vna_link)
@@ -91,3 +92,15 @@ def test_context_pipeline():
     data = [x for x in studies.data]  # expand iterator
 
     assert data[1].StudyInstanceUID == "8901"
+
+
+def test_transformer_definition():
+    """Test a custom transformer and its interaction with Interface and KeyFile
+
+    Note
+    ----
+    Potentially a strange type of test, as it explores the process of class definition
+    in addition to working with the defined classes. The former is not really testable
+    as only the result of this process is encoded in the test. Enough talk.
+    """
+    # there is a

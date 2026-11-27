@@ -24,16 +24,6 @@ class Transformation(ABC, Generic[InputType, OutputType]):
         """
         pass
 
-class Identity(Transformation[Any, Any]):
-    """Let data through unaltered.
-
-    All other transformation child classes are in clictree.transformations. This one
-    is an exception as it is part of the default Channel implementation below
-    """
-
-    def transform(self, input_data: Any) -> Any:
-        return input_data
-
 
 class Store(ABC, Generic[KeyType, OutputType]):
     """A thing that can provide a specific dataitem by key
@@ -288,7 +278,7 @@ class Channel(Generic[InputType,OutputType]):
 
     def __init__(self, data_source_container: URI, destination_domain: str,
                  context:Context,
-                 transformation:Optional[Transformation]=None):
+                 transformation: Transformation):
         """
 
         Parameters
@@ -300,15 +290,12 @@ class Channel(Generic[InputType,OutputType]):
         context:
             linking whole context. here to enable Channel to perform domain-level actions.
             This will be behind some kind of authorisation layer in the future
-        transformation, optional:
-            Transformation for any data requested through this channel. Defaults to
-            Identity, meaning data is let through unaltered
+        transformation:
+            Transformation for any data requested through this channel
         """
         self.data_source_container = data_source_container
         self.destination_domain = destination_domain
         self.context = context
-        if transformation is None:
-            transformation = Identity()
         self.transformation = transformation
 
     @property
