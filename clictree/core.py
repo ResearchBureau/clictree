@@ -538,8 +538,12 @@ class KeyMap(ABC, Generic[KeyType]):
         try:
             return self.retrieve_counterpart(domain_name, key)
         except KeyError:
+            try:
             # could not find a saved counterpart. Generate, save to backend and return
-            counterpart = self.generate_counterpart(domain_name, key)
+                counterpart = self.generate_counterpart(domain_name, key)
+            except (ValueError, NotImplementedError) as e:
+                raise KeyError(f"Cannot find or generate a "
+                               f"counterpart for {key}") from e
             self.insert_counterpart(domain_name=domain_name,
                                     key=key, counterpart=counterpart)
             return self.retrieve_counterpart(domain_name, key)
