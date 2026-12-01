@@ -12,6 +12,7 @@ DataTtem <-  Collection <- Domain <- Context
   credentials are available.
 
 """
+from abc import ABC
 from dataclasses import dataclass
 from enum import IntEnum
 from itertools import dropwhile
@@ -30,13 +31,6 @@ class Identifier:
     def __str__(self):
         return f"{type(self).__name__} : {self.value}"
 
-
-class ResultReference(Identifier):
-    """A key referencing a transformation of a single DataItem.
-
-    Allows the 'naming' of any Transformation result, making it possible to create a
-    uri that points to a second uri. Important for linking, referencing and chaining"""
-    pass
 
 class URIScope(IntEnum):
     """How broad is a URI's area of validity? Does it only reference a local DataItem
@@ -251,6 +245,7 @@ def trim_none(tuple_in):
     """Remove any None values from both sides of a tuple"""
     tuple_in = tuple(dropwhile(lambda x: x is None, tuple_in))  # trim left
     return tuple(dropwhile(lambda x: x is None, reversed(tuple_in)))[::-1]  # trim right
+
 
 class DICOMStudyIdentifier(Identifier):
     """A key to identify a single DICOM study"""

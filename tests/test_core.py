@@ -1,7 +1,9 @@
 
+import pytest
+
 from clictree.core import Context, Domain, Interface, KeyFile, Channel, LinkedContainer, \
-    TransformedStore
-from clictree.identifiers import AccessionNumber, URI
+    TransformedStore, KeyTranslator
+from clictree.identifiers import AccessionNumber, StudyInstanceUID, URI
 from clictree.keyfiles import AccessionNumberMap, MemoryOnlyBackend
 from clictree.transformations import Identity
 from tests.factories import PatientChanger, SimpleStore
@@ -76,9 +78,12 @@ def test_context_pipeline():
                                                  container_name="VNA"),
                        destination_domain="USER",
                        context=context,
-                       transformation=Identity())
+                       transformation=Identity(),
+                       query_key_translator=key_file.generate_translator(
+                           from_domain="USER"))
+
     # use only accession numbers to communicate with VNA.
-    vna_link.get_original_key_type = lambda: AccessionNumber
+    vna_link.query_key_translator.default_key_type = AccessionNumber
 
     interface.channels.append(vna_link)
 
@@ -94,6 +99,26 @@ def test_context_pipeline():
     assert data[1].StudyInstanceUID == "8901"
 
 
+def test_key_translator():
+    """Basic KeyTranslator use: register a function, translate, fail on unknown type"""
+    translator = KeyTranslator()
+
+    # Nothing registered yet, so any key should raise
+    with pytest.raises(KeyError):
+        translator.translate(AccessionNumber(value="acc_1"))
+
+    # Register a translation for AccessionNumber only
+    translator.register_function(
+        AccessionNumber, lambda key: AccessionNumber(value=key.value + "_translated"))
+
+    assert translator.translate(AccessionNumber(value="acc_1")) == \
+           AccessionNumber(value="acc_1_translated")
+
+    # Other key types are still not registered
+    with pytest.raises(KeyError):
+        translator.translate(StudyInstanceUID(value="1.2.3"))
+
+
 def test_transformer_definition():
     """Test a custom transformer and its interaction with Interface and KeyFile
 
@@ -103,4 +128,5 @@ def test_transformer_definition():
     in addition to working with the defined classes. The former is not really testable
     as only the result of this process is encoded in the test. Enough talk.
     """
-    # there is a
+    # I want to create a dicom deidentifier transformation
+

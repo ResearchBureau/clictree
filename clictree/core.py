@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
-from typing import Any, Dict, FrozenSet, Generic, Iterator, List, Optional, Type, \
-    TypeVar, Union, get_args, get_origin
+from typing import Any, Callable, Dict, FrozenSet, Generic, Iterator, List, Optional, \
+    Type, TypeVar, Union, get_args, get_origin
 
 from clictree.identifiers import Identifier, PatientIdentifier, UNKNOWN_PATIENT, URI, \
-    ResultReference, URIScope
+    URIScope
 
 # variables used in abstract base classes below
 InputType = TypeVar("InputType")
@@ -64,8 +64,7 @@ class Store(ABC, Generic[KeyType, OutputType]):
         return self.key_type()(key_str)
 
 
-class TransformedStore(Store[ResultReference, OutputType],
-                       Generic[OutputType]):
+class TransformedStore(Store[Identifier, OutputType]):
     """A store that is a transformed view of another collection (store or collection)
 
     Warning
@@ -79,19 +78,9 @@ class TransformedStore(Store[ResultReference, OutputType],
         self.data_source = data_source
         self.transformation = transformation
 
-    def get_source_key(self, key: ResultReference):
-        """Which key in source corresponds to the key asked for?
-
-        By default, this just patches through the key value unaltered, meaning
-        that asking for 'patient1' in this TransformedStore will yield a transformed
-        'patient1' from the datasource
-        """
-        return self.data_source.to_key(key.value)
-
-
-    def retrieve(self, key: ResultReference) -> OutputType:
+    def retrieve(self, key: Identifier) -> OutputType:
         return self.transformation.transform(
-            self.data_source.retrieve(self.get_source_key(key)))
+            self.data_source.retrieve(key))
 
 
 class Source(ABC, Generic[OutputType]):
@@ -194,8 +183,8 @@ class Domain:
         # resolve URI
         container = self.containers[uri.container_name]
 
-         # find the identifier to use as key
-        key = container.key_type()(uri.data_item_uid)
+        # find the identifier to use as key
+        key = container.to_key(uri.data_item_uid)
         item = container.retrieve(key)
         return item
 
@@ -263,6 +252,63 @@ class Context:
         container_lvl_uri.domain_name = None
         return domain.get_data_item(container_lvl_uri)
 
+# For each type of identifier, a unique function transforming it
+type TranslationFunctionDict = Dict[Type[Identifier],Callable[[Identifier],Identifier]]
+
+class KeyTranslator:
+    """Is responsible for translating Identifier instances and for casting string
+    identifiers from URI instances to Identifier instances
+
+    Can only translate Identifier types it is configured for, raises helpful exceptions
+    otherwise
+    """
+    def __init__(self, translation_functions: Optional[TranslationFunctionDict]=None,
+                 default_key_type: Optional[Type[Identifier]]=None):
+        if translation_functions is None:
+            translation_functions = {}
+        self.translation_functions = translation_functions
+        self.default_key_type = default_key_type
+
+    def to_default_key(self, key_value: str) -> Identifier:
+        """If you don't know the type of a key, cast to default"""
+        if self.default_key_type is None:
+            raise ValueError(f"No default key is set. I cannot convert string value "
+                             f"'{key_value}' to an Identifier instance")
+        return self.default_key_type(value=key_value)
+
+    def register_function(self, key_type: Type[Identifier],
+                     function:Callable[[Identifier],Identifier]):
+        """
+        Add a translation function for the given key_type
+
+
+        Parameters
+        ----------
+        key_type:
+            The Identifier class that this function translates
+        function:
+            The function that is called to perform the translation of this type
+
+        Returns
+        -------
+        None
+        """
+        self.translation_functions[key_type] = function
+
+    def translate(self, key:Identifier):
+        try:
+            translation_function = self.translation_functions[type(key)]
+        except KeyError as e:
+            raise KeyError(f"Key type '{type(key).__name__}' not registered. "
+                           f"I don't know how to translate {key}. I only know"
+                           f"{self.supported_key_types()}") from e
+
+        return translation_function(key)
+
+    def supported_key_types(self) -> List[Identifier]:
+        """The Identifier types that this translator can translate"""
+        return list(self.translation_functions.keys())
+
 
 class Channel(Generic[InputType,OutputType]):
     """A transforming connection between two containers. Can cross a domain boundary.
@@ -271,6 +317,11 @@ class Channel(Generic[InputType,OutputType]):
     DataItems in B. InputType is the data coming from B, OutputType is the
     data being passed to A.
 
+    In addition to being the conduit for data items sent from its source, it also
+    translates Identifiers from its destination domain to source domain. This makes
+    it possible for queries to be sent from destination domain using only destination
+    domain identifiers.
+
     A channel reasons across domains so can only exist at the context level or higher.
     Channel itself cannot collect data. It is only a tool used by context to know
     what to collect and how to transform.
@@ -278,7 +329,8 @@ class Channel(Generic[InputType,OutputType]):
 
     def __init__(self, data_source_container: URI, destination_domain: str,
                  context:Context,
-                 transformation: Transformation):
+                 transformation: Transformation,
+                 query_key_translator: KeyTranslator):
         """
 
         Parameters
@@ -291,19 +343,24 @@ class Channel(Generic[InputType,OutputType]):
             linking whole context. here to enable Channel to perform domain-level actions.
             This will be behind some kind of authorisation layer in the future
         transformation:
-            Transformation for any data requested through this channel
+            Transforms and data items going through this channel from source
+        query_key_translator:
+            translates Identifiers used to query the source
         """
         self.data_source_container = data_source_container
         self.destination_domain = destination_domain
         self.context = context
         self.transformation = transformation
+        self.query_key_translator = query_key_translator
 
     @property
     def data_source_domain(self):
         return self.data_source_container.domain_name
 
-    def get_original_key_type(self):
-        return self.context.get_container(self.data_source_container).key_type()
+    def to_query_key(self, key_value:str) -> Identifier:
+        """Return an identifier you can query the data source container with.
+        Mainly used for handling URIs in which identifiers are untyped."""
+        return self.query_key_translator.to_default_key(key_value=key_value)
 
     def get_original_uri(self, identifier: Identifier) -> URI:
         """Given an identifier pseudonym used in A (linked, target domain),
@@ -326,13 +383,9 @@ class Channel(Generic[InputType,OutputType]):
             If no URI can be found for identifier
         """
 
-        # Get Interface that this channel is part of
-        interface = self.context.get_interface(
-            self.data_source_domain, self.destination_domain)
 
         # Try to translate the identifier to the data source domain
-        translated_id = interface.retrieve_counterpart(
-            domain_name=self.destination_domain, key=identifier)
+        translated_id = self.query_key_translator.translate(identifier)
 
         return URI(domain_name=self.data_source_domain,
                    container_name=self.data_source_container.container_name,
@@ -356,7 +409,7 @@ class Channel(Generic[InputType,OutputType]):
             self.context.get_data_item(org_uri))
 
 
-class LinkedContainer(Store[ResultReference, DataItem]):
+class LinkedContainer(Store[Identifier, DataItem]):
     """Represents a link to a container in a different domain. This is the only place
     within a domain that you can access DataItems from other domains. Requires a Channel
     instance to work. It can be seen as the in-domain representation of a context
@@ -372,26 +425,13 @@ class LinkedContainer(Store[ResultReference, DataItem]):
     def __init__(self, channel:Channel[Any,DataItem]):
         self.channel = channel
 
-    def reference_to_key(self, reference: ResultReference) -> Identifier:
-        """Cast the given reference to the key type corresponding to the
-        key used in target container.
+    def retrieve(self, key: Identifier) -> DataItem:
+        return self.channel.get_data_item(key)
 
-        The key type for a LinkedContainer is the resultReference. This is a reference
-        which does not point to a DataItem directly, but points to some output. In this
-        case the 'output' is 'the DataItem that is linked to, transformed'.
-        To obtain this original dataItem, we need to find its original name. To
-        find its original name, we need to de-pseudonymize it via a keyMap.
-        To find the correct KeyMap we need to know the key type.
-        An AccessionNumber has a different pseudonym from a report ID, etc.
+    def to_key(self, key_str: str) -> KeyType:
+        """Find the key type that channel defaults to if type is not known in advance
         """
-        # find the key type for the linked Store and convert
-        key_type = self.channel.get_original_key_type()
-        return key_type(reference.value)
-
-
-    def retrieve(self, key: ResultReference) -> OutputType:
-        typed_key = self.reference_to_key(key)
-        return self.channel.get_data_item(typed_key)
+        return self.channel.to_query_key(key_str)
 
 
 class Backend(ABC):
@@ -575,6 +615,9 @@ class KeyFile:
     def add_map(self,key_map:KeyMap):
         self.key_maps[key_map.key_type()] = key_map
 
+    def supported_key_types(self) -> List[Identifier]:
+        return list(self.key_maps.keys())
+
     def get_map(self, key: Identifier) -> KeyMap:
         """Get the KeyMap matching this key's Type
 
@@ -616,6 +659,26 @@ class KeyFile:
         """
         key_map = self.get_map(key)
         return key_map.obtain_counterpart(domain_name, key)
+
+    def generate_translator(self, from_domain: str) -> KeyTranslator:
+        """Create a one-way key translation for keys from domain, into the opposite
+        domain.
+
+        Note
+        ----
+        Links to KeyFile.obtain_counterpart() so might generate new keys.
+        """
+
+        def translate_from_domain(key):
+            return self.obtain_counterpart(domain_name=from_domain, key=key)
+
+        translator = KeyTranslator()
+        for key_type in self.supported_key_types():
+            # register each so translator know which types it supports
+            translator.register_function(key_type=key_type,
+                                         function=translate_from_domain)
+
+        return translator
 
 
 class Interface:

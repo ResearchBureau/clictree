@@ -3,8 +3,8 @@ from dicomgenerator.generators import quick_dataset
 
 from clictree.core import Channel, Store, Transformation
 from clictree.data_items import InstanceIterator
-from clictree.identifiers import DICOMStudyIdentifier, PatientIdentifier, URI, \
-    ResultReference
+from clictree.identifiers import DICOMStudyIdentifier, Identifier, PatientIdentifier, \
+    URI
 
 
 class SimpleStore(Store[DICOMStudyIdentifier,InstanceIterator]):
@@ -30,7 +30,6 @@ class PatientChanger(Transformation[InstanceIterator,InstanceIterator]):
 
 
 
-
 class SimpleLink(Channel[InstanceIterator, InstanceIterator]):
     """A simple as possible implementation of a Channel class. For testing
 
@@ -42,7 +41,7 @@ class SimpleLink(Channel[InstanceIterator, InstanceIterator]):
         return input_data  # don't change
 
 
-    def get_original_uri(self, reference: ResultReference) -> URI:
+    def get_original_uri(self, reference: Identifier) -> URI:
         if "CHANGED" not in reference.value:
             raise ValueError(f"Unknown reference '{reference}' "
                              "I only know original URIs for references ending in "
