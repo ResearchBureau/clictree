@@ -256,14 +256,25 @@ class Context:
 type TranslationFunctionDict = Dict[Type[Identifier],Callable[[Identifier],Identifier]]
 
 class KeyTranslator:
-    """Is responsible for translating Identifier instances and for casting string
-    identifiers from URI instances to Identifier instances
+    """Is responsible for translating Identifiers and for casting strings to
+    Identifier instances
 
     Can only translate Identifier types it is configured for, raises helpful exceptions
     otherwise
     """
     def __init__(self, translation_functions: Optional[TranslationFunctionDict]=None,
                  default_key_type: Optional[Type[Identifier]]=None):
+        """
+
+        Parameters
+        ----------
+        translation_functions:
+            Dict[Type[Identifier],Callable[[Identifier],Identifier]]
+            For each Identifier type, a function to translate such an Identifier.
+        default_key_type:
+            The Identifier type used for casting string input
+
+        """
         if translation_functions is None:
             translation_functions = {}
         self.translation_functions = translation_functions
